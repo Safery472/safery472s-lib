@@ -22,6 +22,12 @@ dependencies {
 	// Fabric Loader and Fabric API
 	modImplementation("net.fabricmc:fabric-loader:${providers.gradleProperty("loader_version").get()}")
 	modImplementation("net.fabricmc.fabric-api:fabric-api:${providers.gradleProperty("fabric_api_version").get()}")
+
+	// Toml Parser
+	implementation("org.tomlj:tomlj:2.2.0")
+	include("org.tomlj:tomlj:2.2.0")
+	implementation("org.antlr:antlr4-runtime:4.13.1")
+	include("org.antlr:antlr4-runtime:4.13.1")
 }
 
 tasks.processResources {
