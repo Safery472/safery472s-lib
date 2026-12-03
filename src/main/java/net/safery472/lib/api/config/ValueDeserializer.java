@@ -16,10 +16,10 @@ public interface ValueDeserializer<T> {
 	/**
 	 * Converts {@code obj} to an instance of {@code type}.
 	 *
-	 * @param obj  the raw value as read from TOML
+	 * @param raw  the raw value as read from TOML
 	 * @param type the target field type
 	 * @return the converted value
 	 * @throws IllegalArgumentException if {@code obj} cannot be converted
 	 */
-	T deserialize(Object obj, Class<?> type);
+	T deserialize(Object raw, Class<?> type);
 }

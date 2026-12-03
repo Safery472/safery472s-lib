@@ -23,9 +23,21 @@ import java.util.Map;
  *
  * <p>Because of generic erasure, {@code List} and {@code Map} elements are
  * returned as raw TOML values; strongly typed containers need a custom
- * deserializer.</p>
+ * deserializer. Note that {@link ZonedDateTime} loses its zone id on a
+ * write/read round-trip: the serializer reduces it to an
+ * {@link OffsetDateTime}, and this class restores a zone using the system
+ * default.</p>
+ *
+ * <p>This class is stateless; {@link #INSTANCE} is the shared instance used by
+ * the binder when a field declares no custom codec.</p>
  */
 public final class DefaultDeserializer implements ValueDeserializer<Object> {
+	/** Shared stateless instance; safe to reuse across fields. */
+	public static final DefaultDeserializer INSTANCE = new DefaultDeserializer();
+
+	/** Use {@link #INSTANCE}; the binder never constructs this class reflectively. */
+	private DefaultDeserializer() {}
+
 	@Override
 	public Object deserialize(Object raw, Class<?> target) {
 		// numbers: TOML stores 64-bit integers and doubles
@@ -38,7 +50,6 @@ public final class DefaultDeserializer implements ValueDeserializer<Object> {
 
 		// scalars with a direct TOML representation
 		if (target == boolean.class || target == Boolean.class) return raw;
-
 		if (target == String.class) return raw;
 		if (target == char.class || target == Character.class) {
 			String string = raw.toString();

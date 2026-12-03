@@ -15,7 +15,8 @@ import java.util.Map;
  *
  * <p>Normalizes in-memory values to TOML-storable types:</p>
  * <ul>
- *   <li>{@link Integer} → {@link Long}, {@link Float} → {@link Double};</li>
+ *   <li>{@link Byte}/{@link Short}/{@link Integer} → {@link Long},
+ *       {@link Float} → {@link Double};</li>
  *   <li>{@link Character} → {@link String}, {@link Enum} → {@link Enum#name()};</li>
  *   <li>{@link OffsetDateTime}/{@link LocalDateTime}/{@link LocalDate}/{@link LocalTime}
  *       pass through; {@link ZonedDateTime} → {@link OffsetDateTime};
@@ -26,12 +27,23 @@ import java.util.Map;
  *
  * <p>Anything else fails fast, so a missing codec surfaces as a clear error
  * instead of an opaque failure inside the TOML writer.</p>
+ *
+ * <p>This class is stateless; {@link #INSTANCE} is the shared instance used by
+ * the binder when a field declares no custom codec.</p>
  */
 public final class DefaultSerializer implements ValueSerializer<Object> {
+	/** Shared stateless instance; safe to reuse across fields. */
+	public static final DefaultSerializer INSTANCE = new DefaultSerializer();
+
+	/** Use {@link #INSTANCE}; the binder never constructs this class reflectively. */
+	private DefaultSerializer() {}
+
 	@Override
 	public Object serialize(Object raw) {
 		// numbers: TOML only has 64-bit integer and double
-		if (raw instanceof Integer value) return value.longValue();
+		if (raw instanceof Byte || raw instanceof Short || raw instanceof Integer) {
+			return ((Number) raw).longValue();
+		}
 		if (raw instanceof Long) return raw;
 		if (raw instanceof Float value) return value.doubleValue();
 		if (raw instanceof Double) return raw;
@@ -57,6 +69,7 @@ public final class DefaultSerializer implements ValueSerializer<Object> {
 			int length = Array.getLength(raw);
 			List<Object> normalized = new ArrayList<>(length);
 			for (int i = 0; i < length; i++) {
+				// each element is still raw at this point, normalize it recursively
 				normalized.add(serialize(Array.get(raw, i)));
 			}
 			return normalized;

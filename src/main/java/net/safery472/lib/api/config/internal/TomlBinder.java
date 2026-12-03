@@ -30,9 +30,6 @@ public final class TomlBinder {
 	/** Utility class; not instantiable. */
 	private TomlBinder() {}
 
-	private static final DefaultSerializer DEFAULT_SERIALIZER = new DefaultSerializer();
-	private static final DefaultDeserializer DEFAULT_DESERIALIZER = new DefaultDeserializer();
-
 	/** Internal task for the iterative write traversal. */
 	private record WriteTask(ConfigSection section, MutableTomlTable table) {}
 
@@ -66,20 +63,20 @@ public final class TomlBinder {
 				String key = field.name();
 
 				try {
-					Object value = field.field().get(task.section());
-					if (value == null) continue;
+					Object raw = field.field().get(task.section());
+					if (raw == null) continue;
 
 					if (field.section()) {
 						if (task.table().getTable(key) == null) {
 							task.table().set(key, MutableTomlTable.create());
 						}
 						MutableTomlTable sub = task.table().getTable(key);
-						subTasks.add(new WriteTask((ConfigSection) value, sub));
+						subTasks.add(new WriteTask((ConfigSection) raw, sub));
 					}
 					else {
-						Object serialized = applySerializer(field, value);
-						if (serialized == null) continue;
-						task.table().set(key, serialized);
+						Object value = applySerializer(field, raw);
+						if (value == null) continue;
+						task.table().set(key, value);
 					}
 
 					if (field.comment().length > 0 && !hasComment(task.table(), key)) {
@@ -141,9 +138,9 @@ public final class TomlBinder {
 					else {
 						Object raw = task.source().get(key);
 						if (raw == null) continue;
-						Object converted = applyDeserializer(field, raw);
-						if (converted != null) {
-							field.field().set(task.section(), converted);
+						Object value = applyDeserializer(field, raw);
+						if (value != null) {
+							field.field().set(task.section(), value);
 						}
 					}
 				}
@@ -160,19 +157,19 @@ public final class TomlBinder {
 
 	/** Applies the field's serializer, or the default one when none is configured. */
 	@SuppressWarnings("unchecked")
-	private static Object applySerializer(ConfigField field, Object value) {
+	private static Object applySerializer(ConfigField field, Object raw) {
 		ValueSerializer<?> serializer = field.serializer();
 		if (serializer == null) {
-			return DEFAULT_SERIALIZER.serialize(value);
+			return DefaultSerializer.INSTANCE.serialize(raw);
 		}
-		return ((ValueSerializer<Object>) serializer).serialize(value);
+		return ((ValueSerializer<Object>) serializer).serialize(raw);
 	}
 
 	/** Applies the field's deserializer, or the default one when none is configured. */
 	private static Object applyDeserializer(ConfigField field, Object raw) {
 		ValueDeserializer<?> deserializer = field.deserializer();
 		if (deserializer == null) {
-			return DEFAULT_DESERIALIZER.deserialize(raw, field.field().getType());
+			return DefaultDeserializer.INSTANCE.deserialize(raw, field.field().getType());
 		}
 		return deserializer.deserialize(raw, field.field().getType());
 	}

@@ -38,6 +38,9 @@ public final class ValueCodecs {
 	 */
 	@SuppressWarnings("unchecked")
 	private static <T> T instantiate(Class<? extends T> type, Class<? extends T> defaultType) {
+		// Default codec classes resolve to null on purpose: the binder falls back to
+		// DefaultSerializer.INSTANCE / DefaultDeserializer.INSTANCE, so the defaults
+		// never need to be constructed reflectively (their constructors are private).
 		if (type == null || type == defaultType) return null;
 		return (T) CACHE.computeIfAbsent(type, t -> {
 			try {
