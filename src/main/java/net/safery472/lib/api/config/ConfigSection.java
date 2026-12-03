@@ -17,8 +17,17 @@ import org.tomlj.MutableTomlTable;
  * codecs.</p>
  */
 public abstract class ConfigSection {
-	/** Validates the current values, repairing them in place if needed. */
-	public abstract void validate();
+	/**
+	 * Validates the current values, repairing them in place if needed.
+	 *
+	 * <p>Implementations should fix recoverable problems (clamping, defaulting)
+	 * and throw {@link RuntimeException} for the rest. The binder
+	 * itself never calls this; {@link Config} invokes it after every load and
+	 * before every save.</p>
+	 *
+	 * @throws RuntimeException if the values cannot be repaired
+	 */
+	public abstract void validate() throws RuntimeException;
 
 	/**
 	 * Writes this section into {@code target} at the given dotted {@code path}.
