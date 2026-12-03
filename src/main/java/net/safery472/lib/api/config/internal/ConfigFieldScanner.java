@@ -4,9 +4,12 @@
 package net.safery472.lib.api.config.internal;
 
 import net.safery472.lib.api.config.*;
+import org.jetbrains.annotations.NotNull;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -14,15 +17,15 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Scans {@link ConfigSection} subclasses for
+ * Scans {@link net.safery472.lib.api.config.ConfigSection} subclasses for
  * bindable fields and caches the result per class.
  *
  * <p>A field is bindable when it is non-static, non-transient and not
- * annotated with {@link Ignore}. Nested
- * {@code ConfigSection} fields are flagged as sections and never carry a
- * codec; all other fields may declare a {@link ValueCodec}.
- * Scanned lists are ordered parent-first and are immutable, so callers may
- * share them freely.</p>
+ * annotated with {@link net.safery472.lib.api.config.Ignore}. A field is a
+ * section when its type extends {@code ConfigSection}, or when it is a
+ * {@code List<T>} whose {@code T} extends {@code ConfigSection} (a TOML array
+ * of tables). Sections carry no codec; all other fields may declare a
+ * {@link net.safery472.lib.api.config.ValueCodec}.</p>
  */
 public class ConfigFieldScanner {
 	/** Cache of scanned field lists, keyed by the section class. */
@@ -30,10 +33,7 @@ public class ConfigFieldScanner {
 
 	private ConfigFieldScanner() {}
 
-	/**
-	 * Returns the bindable fields of the given section type, scanning and
-	 * caching on first use.
-	 */
+	/** Returns the bindable fields of the given section type, scanning and caching on first use. */
 	public static List<ConfigField> fieldsOf(Class<?> type) {
 		return CACHE.computeIfAbsent(type, ConfigFieldScanner::scan);
 	}
@@ -55,13 +55,14 @@ public class ConfigFieldScanner {
 
 				Comment annotation = field.getAnnotation(Comment.class);
 				String[] comment = annotation == null ? new String[0] : annotation.value();
-				boolean section = ConfigSection.class.isAssignableFrom(field.getType());
 
-				// Nested sections are handled recursively and never go through
+				ConfigField.Kind kind = getKind(field);
+
+				// Nested sections are handled structurally and never go through
 				// a codec, so only scalar fields are inspected here.
 				ValueDeserializer<?> deserializer = null;
 				ValueSerializer<?> serializer = null;
-				if (!section) {
+				if (kind == ConfigField.Kind.SCALAR) {
 					ValueCodec codec = field.getAnnotation(ValueCodec.class);
 					if (codec != null) {
 						deserializer = ValueCodecs.deserializerOf(codec);
@@ -69,11 +70,32 @@ public class ConfigFieldScanner {
 					}
 				}
 
-				list.add(new ConfigField(field, field.getName(), comment, serializer, deserializer, section));
+				list.add(new ConfigField(field, comment, serializer, deserializer, kind));
 			}
 		}
 		// place the parent fields before child fields
 		Collections.reverse(list);
 		return List.copyOf(list);
+	}
+
+	private static ConfigField.@NotNull Kind getKind(Field field) {
+		ConfigField.Kind kind = ConfigField.Kind.SCALAR;
+		if (ConfigSection.class.isAssignableFrom(field.getType())) {
+			kind = ConfigField.Kind.SECTION;
+		}
+		else {
+			// A List<SomeSection> is an array table; only concrete element
+			// types are recognized, wildcards fall through to codec handling.
+			Type generic = field.getGenericType();
+			if (generic instanceof ParameterizedType parameterized
+				&& parameterized.getRawType() == List.class) {
+				Type argument = parameterized.getActualTypeArguments()[0];
+				if (argument instanceof Class<?> argumentClass
+					&& ConfigSection.class.isAssignableFrom(argumentClass)) {
+					kind = ConfigField.Kind.SECTION_LIST;
+				}
+			}
+		}
+		return kind;
 	}
 }
