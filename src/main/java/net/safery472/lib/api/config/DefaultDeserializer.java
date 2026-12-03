@@ -6,7 +6,13 @@ package net.safery472.lib.api.config;
 import org.tomlj.TomlTable;
 
 import java.lang.reflect.Array;
+import java.lang.reflect.GenericArrayType;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.lang.reflect.TypeVariable;
+import java.lang.reflect.WildcardType;
 import java.time.*;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,15 +24,12 @@ import java.util.Map;
  * {@code Long}/{@code Double} pair, {@link Character} from single-character
  * strings, {@link Enum} from {@link Enum#name()}, the four TOML date-time
  * types plus {@link ZonedDateTime}/{@link Instant}, {@link List}, Java arrays
- * and {@link Map} (from TOML tables). Unsupported target types fail fast with
- * a descriptive message.</p>
+ * and {@link Map} (from TOML tables).</p>
  *
- * <p>Because of generic erasure, {@code List} and {@code Map} elements are
- * returned as raw TOML values; strongly typed containers need a custom
- * deserializer. Note that {@link ZonedDateTime} loses its zone id on a
- * write/read round-trip: the serializer reduces it to an
- * {@link OffsetDateTime}, and this class restores a zone using the system
- * default.</p>
+ * <p>Because the declared {@link Type} is available, {@code List<T>},
+ * {@code Map<String, V>} and array element types are deserialized
+ * recursively, so {@code List<Integer>} and {@code Map<String, Duration>}
+ * produce the expected element types instead of raw TOML values.</p>
  *
  * <p>This class is stateless; {@link #INSTANCE} is the shared instance used by
  * the binder when a field declares no custom codec.</p>
@@ -39,7 +42,9 @@ public final class DefaultDeserializer implements ValueDeserializer<Object> {
 	private DefaultDeserializer() {}
 
 	@Override
-	public Object deserialize(Object raw, Class<?> target) {
+	public Object deserialize(Object raw, Type type) {
+		Class<?> target = rawClass(type);
+
 		// numbers: TOML stores 64-bit integers and doubles
 		if (target == int.class || target == Integer.class) return ((Number) raw).intValue();
 		if (target == long.class || target == Long.class) return ((Number) raw).longValue();
@@ -69,32 +74,34 @@ public final class DefaultDeserializer implements ValueDeserializer<Object> {
 		if (target == OffsetDateTime.class || target == LocalDateTime.class
 			|| target == LocalDate.class || target == LocalTime.class) {
 			if (target.isInstance(raw)) return raw;
-			throw new IllegalArgumentException("Expected '" + target.getName() + "', got '"
-				+ raw.getClass().getName() + "'.");
+			throw mismatch(target, raw);
 		}
 		if (target == ZonedDateTime.class) {
 			if (raw instanceof OffsetDateTime offset) return offset.toZonedDateTime();
-			throw new IllegalArgumentException("Expected '" + target.getName() + "', got '"
-				+ raw.getClass().getName() + "'.");
+			throw mismatch(target, raw);
 		}
 		if (target == Instant.class) {
 			if (raw instanceof OffsetDateTime offset) return offset.toInstant();
-			throw new IllegalArgumentException("Expected '" + target.getName() + "', got '"
-				+ raw.getClass().getName() + "'.");
+			throw mismatch(target, raw);
 		}
 
-		// containers: List, arrays and Map (from a TOML table)
+		// List<T>: deserialize each element against T when it is known
 		if (List.class.isAssignableFrom(target)) {
-			if (raw instanceof List<?> list) return list;
-			throw new IllegalArgumentException("Expected '" + target.getName() + "', got '"
-				+ raw.getClass().getName() + "'.");
-		}
-		if (target.isArray()) {
-			if (!(raw instanceof List<?> list)) {
-				throw new IllegalArgumentException("Expected '" + target.getName() + "', got '"
-					+ raw.getClass().getName() + "'.");
+			if (!(raw instanceof List<?> list)) throw mismatch(target, raw);
+			if (type instanceof ParameterizedType parameterized) {
+				Type elementType = parameterized.getActualTypeArguments()[0];
+				List<Object> result = new ArrayList<>(list.size());
+				for (Object element : list) {
+					result.add(deserialize(element, elementType));
+				}
+				return result;
 			}
-			// element type is known here, so recurse to convert each element
+			return list;
+		}
+
+		// arrays: element type is always concrete
+		if (target.isArray()) {
+			if (!(raw instanceof List<?> list)) throw mismatch(target, raw);
 			Class<?> componentType = target.getComponentType();
 			Object array = Array.newInstance(componentType, list.size());
 			for (int i = 0; i < list.size(); i++) {
@@ -102,6 +109,8 @@ public final class DefaultDeserializer implements ValueDeserializer<Object> {
 			}
 			return array;
 		}
+
+		// Map<String, V>: deserialize each value against V when it is known
 		if (Map.class.isAssignableFrom(target)) {
 			Map<?, ?> source;
 			if (raw instanceof TomlTable table) {
@@ -111,18 +120,50 @@ public final class DefaultDeserializer implements ValueDeserializer<Object> {
 				source = map;
 			}
 			else {
-				throw new IllegalArgumentException("Expected '" + target.getName() + "', got '"
-					+ raw.getClass().getName() + "'.");
+				throw mismatch(target, raw);
 			}
 
-			// value types are erased, so values stay as raw TOML values
 			Map<String, Object> result = new LinkedHashMap<>(source.size());
-			for (Map.Entry<?, ?> entry : source.entrySet()) {
-				result.put(String.valueOf(entry.getKey()), entry.getValue());
+			if (type instanceof ParameterizedType parameterized) {
+				Type valueType = parameterized.getActualTypeArguments()[1];
+				for (Map.Entry<?, ?> entry : source.entrySet()) {
+					result.put(String.valueOf(entry.getKey()), deserialize(entry.getValue(), valueType));
+				}
+			}
+			else {
+				for (Map.Entry<?, ?> entry : source.entrySet()) {
+					result.put(String.valueOf(entry.getKey()), entry.getValue());
+				}
 			}
 			return result;
 		}
 
 		throw new IllegalArgumentException("Unsupported config type: '" + target.getName() + "'.");
+	}
+
+	/** Resolves the raw class behind a {@link Type}, falling back to its bound. */
+	private static Class<?> rawClass(Type type) {
+		if (type instanceof Class<?> clazz) return clazz;
+		if (type instanceof ParameterizedType parameterized) {
+			return (Class<?>) parameterized.getRawType();
+		}
+		if (type instanceof GenericArrayType arrayType) {
+			Class<?> component = rawClass(arrayType.getGenericComponentType());
+			return Array.newInstance(component, 0).getClass();
+		}
+		if (type instanceof WildcardType wildcard) {
+			Type[] upper = wildcard.getUpperBounds();
+			return upper.length > 0 ? rawClass(upper[0]) : Object.class;
+		}
+		if (type instanceof TypeVariable<?> variable) {
+			Type[] bounds = variable.getBounds();
+			return bounds.length > 0 ? rawClass(bounds[0]) : Object.class;
+		}
+		return Object.class;
+	}
+
+	private static IllegalArgumentException mismatch(Class<?> target, Object raw) {
+		return new IllegalArgumentException("Expected '" + target.getName() + "', got '"
+			+ raw.getClass().getName() + "'.");
 	}
 }
