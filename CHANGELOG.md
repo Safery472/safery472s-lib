@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on Keep a Changelog, and this project adheres to
 Semantic Versioning.
 
-## [Unreleased]
+## [0.1.0] - 2026-12-04
 
 ### Added
 
@@ -51,3 +51,4 @@ Semantic Versioning.
   recognized as array tables and fall through to codec handling.
 
 [Unreleased]: https://github.com/Safery472/safery472s-lib/compare/HEAD
+[0.1.0]: https://github.com/Safery472/safery472s-lib/releases/tag/v0.1.0
