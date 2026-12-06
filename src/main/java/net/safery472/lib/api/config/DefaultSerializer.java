@@ -88,9 +88,10 @@ public final class DefaultSerializer implements ValueSerializer<Object> {
 			Map<String, Object> normalized = new LinkedHashMap<>(value.size());
 			for (Map.Entry<?, ?> entry : value.entrySet()) {
 				if (!(entry.getKey() instanceof String key)) {
+					Object invalid = entry.getKey();
 					throw new IllegalArgumentException(
 						"TOML table keys must be strings, got '"
-							+ entry.getKey().getClass().getName() + "'.");
+							+ (invalid == null ? "null" : invalid.getClass().getName()) + "'.");
 				}
 				normalized.put(key, serialize(entry.getValue()));
 			}

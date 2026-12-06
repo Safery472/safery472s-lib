@@ -5,6 +5,42 @@ All notable changes to this project are documented in this file.
 The format is based on Keep a Changelog, and this project adheres to
 Semantic Versioning.
 
+## [Unreleased]
+
+### Fixed
+
+- `List<SomeSection>` fields now actually bind as TOML arrays of tables.
+  `ConfigFieldScanner` recognized the shape and `ConfigField` exposed the
+  element type since 0.1.0, but `TomlBinder` had no matching branch, so
+  writing such a field failed with `Unsupported config type` and reading
+  silently skipped it. Write now flattens each element into a plain map
+  and sets the resulting list, and read walks the array, reusing an
+  existing element instance when its type still matches the declared
+  element type and creating a fresh one otherwise.
+- `DefaultSerializer` no longer throws `NullPointerException` when a map
+  contains a `null` key; it now raises the same `IllegalArgumentException`
+  it uses for non-string keys.
+
+### Added
+
+- `Map<String, SomeSection>` fields bind as named child sub-tables
+  (`[key.child]`). The scanner recognizes the shape, the field reports
+  `Kind.SECTION_MAP` with a `mapValueType()` accessor, and the binder
+  writes each entry as a child table while reusing existing section
+  instances on read, mirroring the single-section behavior.
+
+### Changed
+
+- `ConfigFieldScanner` recognizes any `List` subtype (not just `List`
+  itself) as a candidate for section-list binding, and `ConfigField`'s
+  `elementType()` / `mapValueType()` guard against generic shapes with the
+  wrong number of type arguments.
+- The public `package-info` no longer claims that `List` and `Map` elements
+  are bound as raw TOML values; `DefaultDeserializer` has resolved declared
+  generic arguments for a while, and the note was stale. The documented
+  unsupported case is now limited to wildcard element types such as
+  `List<? extends SomeSection>`, which fall through to codec handling.
+
 ## [0.1.0] - 2026-12-04
 
 ### Added

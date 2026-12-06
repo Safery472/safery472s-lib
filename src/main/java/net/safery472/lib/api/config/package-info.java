@@ -6,9 +6,12 @@
  *
  * <p>Configuration classes extend {@link ConfigSection}
  * and declare their values as ordinary fields. Fields are bound by name: a
- * field named {@code port} maps to the TOML key {@code port}, and a field whose
- * type is itself a {@code ConfigSection} maps to a sub-table. The binder walks
- * the class hierarchy, so inherited fields are supported.</p>
+ * field named {@code port} maps to the TOML key {@code port}, a field whose
+ * type is itself a {@code ConfigSection} maps to a sub-table, a
+ * {@code List<SomeSection>} field maps to an array of tables, and a
+ * {@code Map<String, SomeSection>} field maps to a set of named child
+ * sub-tables. The binder walks the class hierarchy, so inherited fields are
+ * supported.</p>
  *
  * <p>File-backed roots extend {@link Config},
  * which adds a {@link Path}, a
@@ -36,13 +39,16 @@
  * {@link DefaultDeserializer}, which cover
  * primitives and their boxes, {@code String}, {@code Character}, enums, the
  * four TOML date-time types plus {@code ZonedDateTime}/{@code Instant}, Java
- * arrays, {@code List} and {@code Map}. Nested sections are handled
- * structurally and never go through a codec.</p>
+ * arrays, {@code List} and {@code Map}. Nested sections, section lists and
+ * section maps are handled structurally and never go through a codec.</p>
  *
- * <p>Because of generic erasure, {@code List} and {@code Map} elements are
- * bound as raw TOML values; strongly typed containers require a custom
- * codec. Codec implementations must be stateless and thread-safe — instances
- * are cached and shared across fields by
+ * <p>{@code List} and {@code Map} element types are resolved from the declared
+ * generic type, so {@code List<Integer>} and {@code Map<String, Duration>}
+ * produce the declared element type instead of a raw TOML value.
+ * {@code List<? extends SomeSection>} and other wildcards are not recognized
+ * as array tables or section maps and fall through to codec handling.
+ * Codec implementations must be stateless and thread-safe — instances are
+ * cached and shared across fields by
  * {@link ValueCodecs}.</p>
  *
  * <h2>Validation</h2>
