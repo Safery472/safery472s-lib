@@ -317,14 +317,14 @@ public final class TomlBinder {
 	}
 
 	/**
-	 * Resolves the serializer in three layers: explicit field codec, registered
-	 * codec for the declared type, then the default serializer.
+	 * Resolves the serializer in three layers: explicit field codec, registry
+	 * lookup for the runtime value's type, then the default serializer.
 	 */
 	@SuppressWarnings("unchecked")
 	private static Object applySerializer(ConfigField field, Object raw) {
 		ValueSerializer<?> serializer = field.serializer();
 		if (serializer == null) {
-			serializer = CodecRegistry.serializerFor(field.field().getType());
+			serializer = CodecRegistry.serializerFor(raw);
 		}
 		if (serializer == null) {
 			return DefaultSerializer.INSTANCE.serialize(raw);
@@ -333,8 +333,9 @@ public final class TomlBinder {
 	}
 
 	/**
-	 * Resolves the deserializer in three layers: explicit field codec,
-	 * registered codec for the declared type, then the default deserializer.
+	 * Resolves the deserializer in three layers: explicit field codec, registry
+	 * lookup for the declared field type (with subtype-chain dispatch), then
+	 * the default deserializer.
 	 */
 	private static Object applyDeserializer(ConfigField field, Object raw) {
 		ValueDeserializer<?> deserializer = field.deserializer();
@@ -352,5 +353,10 @@ public final class TomlBinder {
 		MutableTomlKeyValue entry = table.entry(key);
 		if (entry == null) return false;
 		return !entry.comments().isEmpty();
+	}
+
+	/** Public entry point for {@link ConfigSection#toMap()}. */
+	public static Map<String, Object> toMap(ConfigSection section) {
+		return sectionToMap(section);
 	}
 }

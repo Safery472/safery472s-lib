@@ -12,14 +12,14 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Type;
 
 /**
  * Derives a codec pair for classes that follow the common
  * {@code toString} / static string-factory convention.
  *
  * <p>Serialization always goes through {@link Object#toString()}. For
- * deserialization the following sources are tried in order, and the first
- * one that exists and is usable wins:</p>
+ * deserialization the following sources are tried in order:</p>
  * <ol>
  *   <li>a public static {@code fromString(String)}, {@code of(String)},
  *       {@code parse(String)} or {@code tryParse(String)} method that
@@ -27,11 +27,10 @@ import java.lang.reflect.Modifier;
  *   <li>a public {@code (String)} constructor.</li>
  * </ol>
  *
- * <p>This class is intentionally opt-in. It is not applied automatically to
- * every field, because a class having a string constructor does not mean
- * the string form is a stable config representation. {@link BuiltinCodecs}
- * is where the Minecraft and Java types that are safe to round-trip through
- * a string opt in.</p>
+ * <p>This class is opt-in. Having a {@code (String)} constructor does not
+ * mean the string form is a stable config representation, so mods call
+ * {@link CodecRegistry#registerExact} (or {@link CodecRegistry#register})
+ * to opt a type in.</p>
  */
 public final class AutoCodec {
 	/** Static factory method names probed in order. */
@@ -50,7 +49,6 @@ public final class AutoCodec {
 		return new CodecPair(createSerializer(), deserializer);
 	}
 
-	/** Serializer that calls {@link Object#toString()}. */
 	@SuppressWarnings("unchecked")
 	private static ValueSerializer<?> createSerializer() {
 		return (ValueSerializer<Object>) Object::toString;
@@ -99,7 +97,7 @@ public final class AutoCodec {
 
 	private record FactoryDeserializer(Class<?> type, Method factory) implements ValueDeserializer<Object> {
 		@Override
-		public Object deserialize(Object raw, java.lang.reflect.Type ignored) {
+		public Object deserialize(Object raw, Type ignored) {
 			try {
 				return factory.invoke(null, raw.toString());
 			}
@@ -117,7 +115,7 @@ public final class AutoCodec {
 	private record ConstructorDeserializer(Class<?> type, Constructor<?> constructor)
 		implements ValueDeserializer<Object> {
 		@Override
-		public Object deserialize(Object raw, java.lang.reflect.Type ignored) {
+		public Object deserialize(Object raw, Type ignored) {
 			try {
 				return constructor.newInstance(raw.toString());
 			}
