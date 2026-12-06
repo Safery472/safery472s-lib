@@ -24,15 +24,12 @@ import java.util.Map;
  * Reflection-based binder that maps {@link ConfigSection} fields to and from
  * TOML tables.
  *
- * <p>Scalar fields annotated with {@link net.safery472.lib.api.config.ValueCodec}
- * are converted through the configured {@link ValueSerializer} (on write) or
- * {@link ValueDeserializer} (on read). Fields without a codec fall back to
- * {@link DefaultSerializer} / {@link DefaultDeserializer}. Nested sections
- * are handled structurally and ignore codecs; a {@code List<SomeSection>}
- * field is written as an array of tables and read back into element
- * instances, and a {@code Map<String, SomeSection>} field is written as
- * named child sub-tables, reusing element instances when their type still
- * matches.</p>
+ * <p>Scalar fields are resolved through three layers, in order: an explicit
+ * {@link net.safery472.lib.api.config.ValueCodec} on the field, a codec
+ * registered in {@link CodecRegistry} for the declared field type, and
+ * finally {@link DefaultSerializer} / {@link DefaultDeserializer}. Nested
+ * sections, section lists and section maps are handled structurally and never
+ * go through a codec.</p>
  */
 public final class TomlBinder {
 	/** Utility class; not instantiable. */
@@ -319,19 +316,31 @@ public final class TomlBinder {
 		return null;
 	}
 
-	/** Applies the field's serializer, or the default one when none is configured. */
+	/**
+	 * Resolves the serializer in three layers: explicit field codec, registered
+	 * codec for the declared type, then the default serializer.
+	 */
 	@SuppressWarnings("unchecked")
 	private static Object applySerializer(ConfigField field, Object raw) {
 		ValueSerializer<?> serializer = field.serializer();
+		if (serializer == null) {
+			serializer = CodecRegistry.serializerFor(field.field().getType());
+		}
 		if (serializer == null) {
 			return DefaultSerializer.INSTANCE.serialize(raw);
 		}
 		return ((ValueSerializer<Object>) serializer).serialize(raw);
 	}
 
-	/** Applies the field's deserializer, or the default one when none is configured. */
+	/**
+	 * Resolves the deserializer in three layers: explicit field codec,
+	 * registered codec for the declared type, then the default deserializer.
+	 */
 	private static Object applyDeserializer(ConfigField field, Object raw) {
 		ValueDeserializer<?> deserializer = field.deserializer();
+		if (deserializer == null) {
+			deserializer = CodecRegistry.deserializerFor(field.field().getType());
+		}
 		if (deserializer == null) {
 			return DefaultDeserializer.INSTANCE.deserialize(raw, field.field().getType());
 		}
