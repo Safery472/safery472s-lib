@@ -25,10 +25,15 @@ import java.util.Map;
  */
 public abstract class ConfigSection {
 	static {
-		// One-time registration of the codecs for the Minecraft and Java types
-		// that are common in configs. Explicit @ValueCodec on a field and any
-		// later CodecRegistry.register call still take precedence.
-		BuiltinCodecs.register();
+		// One-time registration of the codecs for the types that are common in
+		// configs. Failures here (for example, Minecraft classes missing from
+		// the classpath in a unit test) are swallowed so the class stays usable.
+		try {
+			BuiltinCodecs.register();
+		}
+		catch (Throwable ignored) {
+			// Java-side codecs that registered before the failure remain in place.
+		}
 	}
 
 	/**

@@ -41,6 +41,25 @@ Semantic Versioning.
   `Text.literal` / `getString`.
 - `ConfigSection.toMap()`: plain-map snapshot of the current values with
   nested sections, section lists and section maps flattened.
+- `CodecRegistry`: type-directed codec lookup with two directions. Reads
+  resolve the declared field type (exact match, otherwise a chain of
+  registered subtypes tried most-specific first); writes resolve the runtime
+  value's class and walk its superclasses and interfaces breadth-first.
+  `registerExact` keeps permissive codecs out of the read chain so they do
+  not shadow more specific candidates. `Object.class` is excluded from the
+  chain, so an `Object` field still receives a `String` or `Long` from the
+  defaults.
+- `AutoCodec`: opt-in helper that derives a codec pair from `toString()`
+  plus a static `fromString` / `of` / `parse` / `tryParse(String)` method
+  or a `(String)` constructor.
+- Built-in codecs for `UUID`, `Path`, `Pattern` (chain participants:
+  `UUID`; exact-only: `Path`, `Pattern`) and, when the Minecraft classes
+  are on the classpath, `Identifier`, `Vec3d` (chain participants) and
+  `BlockPos`, `Text` (exact-only). Minecraft entries target Yarn mappings
+  for 1.21.1 and are registered reflectively so the config classes stay
+  loadable outside a Minecraft runtime.
+- `ConfigSection.toMap()`: plain-map snapshot of the current values with
+  nested sections, section lists and section maps flattened.
 
 ### Changed
 

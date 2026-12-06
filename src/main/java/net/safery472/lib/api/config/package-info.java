@@ -34,27 +34,41 @@
  * <p>Scalar fields resolve through three layers, in order:</p>
  * <ol>
  *   <li>a {@link ValueCodec} on the field;</li>
- *   <li>a codec registered in {@code CodecRegistry} for the declared type;</li>
+ *   <li>a codec registered in {@code CodecRegistry} for the declared type
+ *       (or, on write, for the runtime value's type);</li>
  *   <li>{@link DefaultSerializer} / {@link DefaultDeserializer}.</li>
  * </ol>
  *
- * <p>The registry ships with codecs for {@code Identifier}, {@code Vec3d},
- * {@code BlockPos}, {@code Text}, {@code UUID}, {@code Path} and
- * {@code Pattern}. {@code AutoCodec} derives a codec pair for any class that
- * has a {@code toString()} and a static {@code fromString}/{@code of}/
- * {@code parse}/{@code tryParse}(String) method or a {@code (String)}
- * constructor; mods can call {@code CodecRegistry.register} to opt a type
- * in, or to replace a built-in entry.</p>
+ * <p>Registry lookups differ by direction. Reads look up the declared field
+ * type: an exact match wins, otherwise every registered type assignable to
+ * the declared type is tried in chain order, most specific first. This is how
+ * a field declared as {@code Object} or as a common interface can resolve a
+ * TOML string to the first format that accepts it. Writes look up the runtime
+ * value's class and walk its superclasses and interfaces breadth-first, so a
+ * {@code Text} value held in an {@code Object} field still serializes through
+ * the {@code Text} codec. {@code Object.class} is excluded from the read
+ * chain; an {@code Object}-typed field falls through to the defaults so TOML
+ * primitives are not claimed by a permissive parser.</p>
+ *
+ * <p>{@code CodecRegistry.register} adds a codec to both lookups.
+ * {@code registerExact} adds a codec only to the exact-match lookup, for types
+ * whose deserializer accepts almost any input ({@code Path}, {@code Pattern},
+ * {@code Text}, {@code BlockPos}); such codecs stay out of the chain so they
+ * do not shadow more specific candidates.</p>
+ *
+ * <p>Built-in entries cover {@code UUID}, {@code Path} and {@code Pattern},
+ * plus {@code Identifier}, {@code Vec3d}, {@code BlockPos} and {@code Text}
+ * when the Minecraft classes are on the classpath. {@code AutoCodec} derives a
+ * codec pair from {@code toString()} plus a static string factory or a
+ * {@code (String)} constructor for mods that want to opt a type in.</p>
  *
  * <p>Nested sections, section lists and section maps are handled
  * structurally and never go through a codec. {@code List} and {@code Map}
- * element types are resolved from the declared generic type, so
- * {@code List<Integer>} and {@code Map<String, Duration>} produce the
- * declared element type. Wildcard element types such as
- * {@code List<? extends SomeSection>} are not recognized as array tables or
- * section maps and fall through to codec handling. Codec implementations
- * must be stateless and thread-safe; instances are cached and shared across
- * fields by {@link ValueCodecs} and the registry.</p>
+ * element types are resolved from the declared generic type. Wildcard element
+ * types such as {@code List<? extends SomeSection>} are not recognized as
+ * array tables or section maps and fall through to codec handling. Codec
+ * implementations must be stateless and thread-safe; instances are cached and
+ * shared across fields by {@link ValueCodecs} and the registry.</p>
  *
  * <h2>Validation</h2>
  * <p>{@link ConfigSection#validate()} runs after
