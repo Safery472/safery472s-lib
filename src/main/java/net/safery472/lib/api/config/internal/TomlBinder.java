@@ -30,7 +30,9 @@ import java.util.Map;
  * {@link DefaultSerializer} / {@link DefaultDeserializer}. Nested sections
  * are handled structurally and ignore codecs; a {@code List<SomeSection>}
  * field is written as an array of tables and read back into element
- * instances, reusing them when their type still matches.</p>
+ * instances, and a {@code Map<String, SomeSection>} field is written as
+ * named child sub-tables, reusing element instances when their type still
+ * matches.</p>
  */
 public final class TomlBinder {
 	/** Utility class; not instantiable. */
@@ -99,6 +101,16 @@ public final class TomlBinder {
 							}
 							task.table().set(key, entries);
 						}
+						case SECTION_MAP -> {
+							Map<?, ?> map = (Map<?, ?>) raw;
+							Map<String, Map<String, Object>> entries = new LinkedHashMap<>(map.size());
+							for (Map.Entry<?, ?> entry : map.entrySet()) {
+								if (entry.getValue() instanceof ConfigSection element) {
+									entries.put(String.valueOf(entry.getKey()), sectionToMap(element));
+								}
+							}
+							task.table().set(key, entries);
+						}
 						case SCALAR -> {
 							Object value = applySerializer(field, raw);
 							if (value == null) continue;
@@ -125,9 +137,9 @@ public final class TomlBinder {
 
 	/**
 	 * Flattens a section into a plain map so the TOML writer can emit it as an
-	 * array-of-tables element. Uses the same explicit-stack traversal as the
-	 * write path, so deeply nested array elements do not recurse on the JVM
-	 * stack.
+	 * array-of-tables element or as a named child sub-table. Uses the same
+	 * explicit-stack traversal as the write path, so deeply nested entries do
+	 * not recurse on the JVM stack.
 	 */
 	private static Map<String, Object> sectionToMap(ConfigSection section) {
 		Map<String, Object> root = new LinkedHashMap<>();
@@ -162,6 +174,18 @@ public final class TomlBinder {
 								}
 							}
 						}
+						case SECTION_MAP -> {
+							Map<?, ?> map = (Map<?, ?>) raw;
+							Map<String, Map<String, Object>> entries = new LinkedHashMap<>(map.size());
+							task.map().put(key, entries);
+							for (Map.Entry<?, ?> entry : map.entrySet()) {
+								if (entry.getValue() instanceof ConfigSection element) {
+									Map<String, Object> sub = new LinkedHashMap<>();
+									entries.put(String.valueOf(entry.getKey()), sub);
+									stack.push(new MapTask(element, sub));
+								}
+							}
+						}
 						case SCALAR -> {
 							Object value = applySerializer(field, raw);
 							if (value != null) {
@@ -186,9 +210,9 @@ public final class TomlBinder {
 	 * from that sub-table. Field keys inside are always relative to the table
 	 * currently being visited. Missing tables/keys are skipped, and nested
 	 * sections are populated in place so externally held references stay valid
-	 * across reloads. For a section list, an existing element instance is
-	 * reused when its type still matches the declared element type; otherwise
-	 * a fresh instance is created.</p>
+	 * across reloads. For a section list or section map, an existing element
+	 * instance is reused when its type still matches the declared value type;
+	 * otherwise a fresh instance is created.</p>
 	 */
 	public static void read(ConfigSection section, MutableTomlTable source, String prefix) {
 		TomlTable table = source;
@@ -240,6 +264,29 @@ public final class TomlBinder {
 									? existing.get(i)
 									: elementType.getDeclaredConstructor().newInstance();
 								result.add(instance);
+								subTasks.add(new ReadTask((ConfigSection) instance, sub));
+							}
+							field.field().set(task.section(), result);
+						}
+						case SECTION_MAP -> {
+							Object raw = task.source().get(key);
+							if (!(raw instanceof TomlTable mapSource)) continue;
+							Class<?> valueType = field.mapValueType();
+							if (valueType == null) continue;
+
+							Object existingRaw = field.field().get(task.section());
+							Map<?, ?> existing = existingRaw instanceof Map<?, ?> previous
+								? previous : Map.of();
+
+							Map<String, Object> result = new LinkedHashMap<>();
+							for (String subKey : mapSource.keySet()) {
+								if (!(mapSource.get(subKey) instanceof TomlTable sub)) continue;
+
+								Object previous = existing.get(subKey);
+								Object instance = valueType.isInstance(previous)
+									? previous
+									: valueType.getDeclaredConstructor().newInstance();
+								result.put(subKey, instance);
 								subTasks.add(new ReadTask((ConfigSection) instance, sub));
 							}
 							field.field().set(task.section(), result);

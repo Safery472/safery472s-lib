@@ -22,10 +22,12 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>A field is bindable when it is non-static, non-transient and not
  * annotated with {@link net.safery472.lib.api.config.Ignore}. A field is a
- * section when its type extends {@code ConfigSection}, or when it is a
- * {@code List<T>} whose {@code T} extends {@code ConfigSection} (a TOML array
- * of tables). Sections carry no codec; all other fields may declare a
- * {@link net.safery472.lib.api.config.ValueCodec}.</p>
+ * section when its type extends {@code ConfigSection}, a section list when
+ * it is a {@code List<T>} whose {@code T} extends {@code ConfigSection}
+ * (a TOML array of tables), and a section map when it is a
+ * {@code Map<String, V>} whose {@code V} extends {@code ConfigSection}
+ * (a set of named child sub-tables). Sections carry no codec; all other
+ * fields may declare a {@link net.safery472.lib.api.config.ValueCodec}.</p>
  */
 public class ConfigFieldScanner {
 	/** Cache of scanned field lists, keyed by the section class. */
@@ -79,23 +81,37 @@ public class ConfigFieldScanner {
 	}
 
 	private static ConfigField.@NotNull Kind getKind(Field field) {
-		ConfigField.Kind kind = ConfigField.Kind.SCALAR;
 		if (ConfigSection.class.isAssignableFrom(field.getType())) {
-			kind = ConfigField.Kind.SECTION;
+			return ConfigField.Kind.SECTION;
 		}
-		else {
-			// A List<SomeSection> is an array table; only concrete element
-			// types are recognized, wildcards fall through to codec handling.
-			Type generic = field.getGenericType();
-			if (generic instanceof ParameterizedType parameterized
-				&& parameterized.getRawType() == List.class) {
-				Type argument = parameterized.getActualTypeArguments()[0];
-				if (argument instanceof Class<?> argumentClass
-					&& ConfigSection.class.isAssignableFrom(argumentClass)) {
-					kind = ConfigField.Kind.SECTION_LIST;
-				}
+
+		if (!(field.getGenericType() instanceof ParameterizedType parameterized)) {
+			return ConfigField.Kind.SCALAR;
+		}
+		if (!(parameterized.getRawType() instanceof Class<?> rawClass)) {
+			return ConfigField.Kind.SCALAR;
+		}
+		Type[] arguments = parameterized.getActualTypeArguments();
+
+		// A List<SomeSection> is an array table; only concrete element types
+		// are recognized, wildcards fall through to codec handling.
+		if (List.class.isAssignableFrom(rawClass) && arguments.length == 1) {
+			if (arguments[0] instanceof Class<?> elementType
+				&& ConfigSection.class.isAssignableFrom(elementType)) {
+				return ConfigField.Kind.SECTION_LIST;
 			}
 		}
-		return kind;
+
+		// A Map<String, SomeSection> is a named set of sub-tables; string keys
+		// are required so the entry names stay valid TOML keys.
+		if (Map.class.isAssignableFrom(rawClass) && arguments.length == 2) {
+			if (arguments[0] == String.class
+				&& arguments[1] instanceof Class<?> valueType
+				&& ConfigSection.class.isAssignableFrom(valueType)) {
+				return ConfigField.Kind.SECTION_MAP;
+			}
+		}
+
+		return ConfigField.Kind.SCALAR;
 	}
 }
