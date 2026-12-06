@@ -26,12 +26,13 @@ import java.util.Map;
 public abstract class ConfigSection {
 	static {
 		// One-time registration of the codecs for the types that are common in
-		// configs. Failures here (for example, Minecraft classes missing from
-		// the classpath in a unit test) are swallowed so the class stays usable.
+		// configs. Reflection failures (Minecraft classes missing outside a
+		// Minecraft runtime, method-signature drift on a different mapping) are
+		// swallowed so the class stays usable; JVM-fatal errors are not caught.
 		try {
 			BuiltinCodecs.register();
 		}
-		catch (Throwable ignored) {
+		catch (Exception | LinkageError ignored) {
 			// Java-side codecs that registered before the failure remain in place.
 		}
 	}

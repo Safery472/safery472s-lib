@@ -42,9 +42,11 @@ import java.util.concurrent.atomic.AtomicLong;
  * {@code Text}, {@code BlockPos}), so they do not shadow the defaults when a
  * broader type dispatches through the chain.</p>
  *
- * <p>{@link Object} is deliberately excluded from the downward chain: an
- * {@code Object}-typed field falls through to the defaults, which keeps TOML
- * primitives intact instead of letting a permissive parser claim them.</p>
+ * <p>{@link Object} is the universal supertype, so every registered
+ * format-strict codec becomes a candidate. A field declared as
+ * {@code Object} resolves a TOML string to the first format that accepts it
+ * (UUID, Vec3d, Identifier in registration order) and leaves non-string
+ * TOML values to the default deserializer, which returns them unchanged.</p>
  */
 public final class CodecRegistry {
 	/** Registered codec entries, keyed by the target type. */
@@ -125,10 +127,11 @@ public final class CodecRegistry {
 		Entry exact = REGISTRY.get(target);
 		if (exact != null && exact.deserializer() != null) return exact.deserializer();
 
-		// Object is the universal supertype; dispatching into the chain from
-		// there would let the first permissive parser claim every primitive.
-		if (target == Object.class) return null;
-
+		// Object is the universal supertype, so every registered format-strict
+		// codec becomes a candidate. The chain falls through to
+		// DefaultDeserializer, which hands back the raw TOML value for Object
+		// fields, so a field declared as Object resolves a string to the first
+		// format that accepts it and keeps non-string TOML values as-is.
 		List<ValueDeserializer<?>> chain = new ArrayList<>();
 		for (Class<?> candidate : chainCandidates(target)) {
 			Entry entry = REGISTRY.get(candidate);
@@ -136,7 +139,7 @@ public final class CodecRegistry {
 		}
 
 		if (chain.isEmpty()) return null;
-		if (chain.size() == 1) return chain.get(0);
+		if (chain.size() == 1) return chain.getFirst();
 		return new ChainDeserializer(chain);
 	}
 

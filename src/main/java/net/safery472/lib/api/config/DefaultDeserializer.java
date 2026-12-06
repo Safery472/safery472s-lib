@@ -31,6 +31,12 @@ import java.util.Map;
  * recursively, so {@code List<Integer>} and {@code Map<String, Duration>}
  * produce the expected element types instead of raw TOML values.</p>
  *
+ * <p>{@link Object}-typed fields carry the raw TOML value. The codec registry
+ * has already had its chance at the string formats it knows, so anything that
+ * reaches this class is either a non-string TOML value or a string no
+ * registered codec accepted; handing it back unchanged lets the caller keep
+ * the original representation.</p>
+ *
  * <p>This class is stateless; {@link #INSTANCE} is the shared instance used by
  * the binder when a field declares no custom codec.</p>
  */
@@ -44,6 +50,13 @@ public final class DefaultDeserializer implements ValueDeserializer<Object> {
 	@Override
 	public Object deserialize(Object raw, Type type) {
 		Class<?> target = rawClass(type);
+
+		// Object fields carry the raw TOML value: the registry chain has
+		// already been tried on the string formats it knows, and anything
+		// that fell through here is either a plain TOML value or a string no
+		// registered codec accepted. Handing it back unchanged keeps the
+		// original representation.
+		if (target == Object.class) return raw;
 
 		// numbers: TOML stores 64-bit integers and doubles
 		if (target == int.class || target == Integer.class) return ((Number) raw).intValue();

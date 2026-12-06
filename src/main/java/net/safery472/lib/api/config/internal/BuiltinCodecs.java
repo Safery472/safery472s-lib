@@ -50,8 +50,11 @@ public final class BuiltinCodecs {
 			Class<?> blockPos = Class.forName("net.minecraft.util.math.BlockPos");
 			Class<?> text = Class.forName("net.minecraft.text.Text");
 
-			registerIdentifier(identifier);
+			// Vec3d -> Identifier: format strictness decreases, so a
+			// comma-separated number triple resolves to Vec3d before the more
+			// permissive Identifier grammar gets a chance at it.
 			registerVec3d(vec3d);
+			registerIdentifier(identifier);
 			registerBlockPos(blockPos);
 			registerText(text);
 		}
@@ -66,7 +69,7 @@ public final class BuiltinCodecs {
 		registerMinecraft();
 	}
 
-	// Java-side entries ------------------------------------------------------
+	// ==================== Java-side entries ====================
 
 	private static void registerJavaUuid() {
 		CodecRegistry.register(UUID.class,
@@ -113,7 +116,7 @@ public final class BuiltinCodecs {
 			});
 	}
 
-	// Minecraft-side entries ------------------------------------------------
+	// ==================== Minecraft-side entries ====================
 
 	private static void registerIdentifier(Class<?> type) {
 		CodecRegistry.register(type,
@@ -194,7 +197,7 @@ public final class BuiltinCodecs {
 
 	private static void registerText(Class<?> type) {
 		CodecRegistry.registerExact(type,
-			(ValueSerializer<Object>) text -> {
+			text -> {
 				try {
 					return type.getMethod("getString").invoke(text);
 				}
