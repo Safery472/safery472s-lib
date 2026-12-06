@@ -3,8 +3,11 @@
 
 package net.safery472.lib.api.config;
 
+import net.safery472.lib.api.config.internal.BuiltinCodecs;
 import net.safery472.lib.api.config.internal.TomlBinder;
 import org.tomlj.MutableTomlTable;
+
+import java.util.Map;
 
 /**
  * Base class for a group of related config fields.
@@ -15,8 +18,19 @@ import org.tomlj.MutableTomlTable;
  * Nested sections are supported by declaring a field whose type is itself a
  * {@code ConfigSection}; such fields are handled structurally and ignore
  * codecs.</p>
+ *
+ * <p>{@link #toMap()} returns a plain-map snapshot of the current values,
+ * which is handy for logging and for handing the state to code that does not
+ * want to know about the section class.</p>
  */
 public abstract class ConfigSection {
+	static {
+		// One-time registration of the codecs for the Minecraft and Java types
+		// that are common in configs. Explicit @ValueCodec on a field and any
+		// later CodecRegistry.register call still take precedence.
+		BuiltinCodecs.register();
+	}
+
 	/**
 	 * Validates the current values, repairing them in place if needed.
 	 *
@@ -48,5 +62,18 @@ public abstract class ConfigSection {
 	 */
 	public final void readFrom(MutableTomlTable source, String path) {
 		TomlBinder.read(this, source, path);
+	}
+
+	/**
+	 * Returns a plain-map snapshot of the current values.
+	 *
+	 * <p>Nested sections, section lists and section maps are flattened the same
+	 * way a save would write them, so the map mirrors the TOML structure
+	 * without the table objects. The returned map is detached: mutating it does
+	 * not affect this section, and later changes to this section do not appear
+	 * in it.</p>
+	 */
+	public final Map<String, Object> toMap() {
+		return TomlBinder.toMap(this);
 	}
 }

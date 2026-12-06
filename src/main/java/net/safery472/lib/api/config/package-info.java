@@ -31,25 +31,30 @@
  * </ul>
  *
  * <h2>Codecs</h2>
- * <p>Scalar fields are converted through
- * {@link ValueSerializer} (on write) and
- * {@link ValueDeserializer} (on read). Fields
- * without a codec fall back to
- * {@link DefaultSerializer} and
- * {@link DefaultDeserializer}, which cover
- * primitives and their boxes, {@code String}, {@code Character}, enums, the
- * four TOML date-time types plus {@code ZonedDateTime}/{@code Instant}, Java
- * arrays, {@code List} and {@code Map}. Nested sections, section lists and
- * section maps are handled structurally and never go through a codec.</p>
+ * <p>Scalar fields resolve through three layers, in order:</p>
+ * <ol>
+ *   <li>a {@link ValueCodec} on the field;</li>
+ *   <li>a codec registered in {@code CodecRegistry} for the declared type;</li>
+ *   <li>{@link DefaultSerializer} / {@link DefaultDeserializer}.</li>
+ * </ol>
  *
- * <p>{@code List} and {@code Map} element types are resolved from the declared
- * generic type, so {@code List<Integer>} and {@code Map<String, Duration>}
- * produce the declared element type instead of a raw TOML value.
- * {@code List<? extends SomeSection>} and other wildcards are not recognized
- * as array tables or section maps and fall through to codec handling.
- * Codec implementations must be stateless and thread-safe — instances are
- * cached and shared across fields by
- * {@link ValueCodecs}.</p>
+ * <p>The registry ships with codecs for {@code Identifier}, {@code Vec3d},
+ * {@code BlockPos}, {@code Text}, {@code UUID}, {@code Path} and
+ * {@code Pattern}. {@code AutoCodec} derives a codec pair for any class that
+ * has a {@code toString()} and a static {@code fromString}/{@code of}/
+ * {@code parse}/{@code tryParse}(String) method or a {@code (String)}
+ * constructor; mods can call {@code CodecRegistry.register} to opt a type
+ * in, or to replace a built-in entry.</p>
+ *
+ * <p>Nested sections, section lists and section maps are handled
+ * structurally and never go through a codec. {@code List} and {@code Map}
+ * element types are resolved from the declared generic type, so
+ * {@code List<Integer>} and {@code Map<String, Duration>} produce the
+ * declared element type. Wildcard element types such as
+ * {@code List<? extends SomeSection>} are not recognized as array tables or
+ * section maps and fall through to codec handling. Codec implementations
+ * must be stateless and thread-safe; instances are cached and shared across
+ * fields by {@link ValueCodecs} and the registry.</p>
  *
  * <h2>Validation</h2>
  * <p>{@link ConfigSection#validate()} runs after

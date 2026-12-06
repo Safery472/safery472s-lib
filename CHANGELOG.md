@@ -28,6 +28,19 @@ Semantic Versioning.
   `Kind.SECTION_MAP` with a `mapValueType()` accessor, and the binder
   writes each entry as a child table while reusing existing section
   instances on read, mirroring the single-section behavior.
+- `CodecRegistry`: type-directed codec lookup. `TomlBinder` now resolves a
+    scalar field through three layers — field-local `@ValueCodec`, a codec
+    registered for the declared type, then the default codec. Downstream mods
+    can register or replace codecs without touching the binder.
+- `AutoCodec`: derives a codec pair for classes with `toString()` and a
+  static `fromString` / `of` / `parse` / `tryParse(String)` method or a
+  `(String)` constructor. Opt-in per type.
+- Built-in codecs for `Identifier`, `Vec3d`, `BlockPos`, `Text`, `UUID`,
+  `Path` and `Pattern`. Minecraft codecs target Yarn mappings for 1.21.1:
+  `Identifier.tryParse`, `BlockPos.asLong` / `fromLong`, and
+  `Text.literal` / `getString`.
+- `ConfigSection.toMap()`: plain-map snapshot of the current values with
+  nested sections, section lists and section maps flattened.
 
 ### Changed
 
