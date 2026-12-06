@@ -10,11 +10,15 @@ import net.safery472.lib.api.config.ValueDeserializer;
 import net.safery472.lib.api.config.ValueSerializer;
 import org.tomlj.MutableTomlKeyValue;
 import org.tomlj.MutableTomlTable;
+import org.tomlj.TomlArray;
+import org.tomlj.TomlTable;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Reflection-based binder that maps {@link ConfigSection} fields to and from
@@ -23,8 +27,10 @@ import java.util.List;
  * <p>Scalar fields annotated with {@link net.safery472.lib.api.config.ValueCodec}
  * are converted through the configured {@link ValueSerializer} (on write) or
  * {@link ValueDeserializer} (on read). Fields without a codec fall back to
- * {@link DefaultSerializer} / {@link DefaultDeserializer}. Nested sections are
- * always handled structurally and ignore codecs.</p>
+ * {@link DefaultSerializer} / {@link DefaultDeserializer}. Nested sections
+ * are handled structurally and ignore codecs; a {@code List<SomeSection>}
+ * field is written as an array of tables and read back into element
+ * instances, reusing them when their type still matches.</p>
  */
 public final class TomlBinder {
 	/** Utility class; not instantiable. */
@@ -33,8 +39,16 @@ public final class TomlBinder {
 	/** Internal task for the iterative write traversal. */
 	private record WriteTask(ConfigSection section, MutableTomlTable table) {}
 
-	/** Internal task for the iterative read traversal. */
-	private record ReadTask(ConfigSection section, MutableTomlTable source) {}
+	/** Internal task for flattening a section into a plain map (for array tables). */
+	private record MapTask(ConfigSection section, Map<String, Object> map) {}
+
+	/**
+	 * Internal task for the iterative read traversal. Reading never mutates
+	 * the source table, so a plain {@link TomlTable} is enough; the
+	 * {@link #read} entry point still accepts a {@link MutableTomlTable} and
+	 * hands it over unchanged.
+	 */
+	private record ReadTask(ConfigSection section, TomlTable source) {}
 
 	/**
 	 * Writes the fields of the given section into the target TOML table.
@@ -66,17 +80,30 @@ public final class TomlBinder {
 					Object raw = field.field().get(task.section());
 					if (raw == null) continue;
 
-					if (field.section()) {
-						if (task.table().getTable(key) == null) {
-							task.table().set(key, MutableTomlTable.create());
+					switch (field.kind()) {
+						case SECTION -> {
+							MutableTomlTable sub = task.table().getTable(key);
+							if (sub == null) {
+								task.table().set(key, MutableTomlTable.create());
+								sub = task.table().getTable(key);
+							}
+							subTasks.add(new WriteTask((ConfigSection) raw, sub));
 						}
-						MutableTomlTable sub = task.table().getTable(key);
-						subTasks.add(new WriteTask((ConfigSection) raw, sub));
-					}
-					else {
-						Object value = applySerializer(field, raw);
-						if (value == null) continue;
-						task.table().set(key, value);
+						case SECTION_LIST -> {
+							List<?> list = (List<?>) raw;
+							List<Map<String, Object>> entries = new ArrayList<>(list.size());
+							for (Object item : list) {
+								if (item instanceof ConfigSection element) {
+									entries.add(sectionToMap(element));
+								}
+							}
+							task.table().set(key, entries);
+						}
+						case SCALAR -> {
+							Object value = applySerializer(field, raw);
+							if (value == null) continue;
+							task.table().set(key, value);
+						}
 					}
 
 					if (field.comment().length > 0 && !hasComment(task.table(), key)) {
@@ -97,16 +124,74 @@ public final class TomlBinder {
 	}
 
 	/**
+	 * Flattens a section into a plain map so the TOML writer can emit it as an
+	 * array-of-tables element. Uses the same explicit-stack traversal as the
+	 * write path, so deeply nested array elements do not recurse on the JVM
+	 * stack.
+	 */
+	private static Map<String, Object> sectionToMap(ConfigSection section) {
+		Map<String, Object> root = new LinkedHashMap<>();
+		Deque<MapTask> stack = new ArrayDeque<>();
+		stack.push(new MapTask(section, root));
+
+		while (!stack.isEmpty()) {
+			MapTask task = stack.pop();
+
+			for (ConfigField field : ConfigFieldScanner.fieldsOf(task.section().getClass())) {
+				String key = field.name();
+
+				try {
+					Object raw = field.field().get(task.section());
+					if (raw == null) continue;
+
+					switch (field.kind()) {
+						case SECTION -> {
+							Map<String, Object> sub = new LinkedHashMap<>();
+							task.map().put(key, sub);
+							stack.push(new MapTask((ConfigSection) raw, sub));
+						}
+						case SECTION_LIST -> {
+							List<?> list = (List<?>) raw;
+							List<Map<String, Object>> entries = new ArrayList<>(list.size());
+							task.map().put(key, entries);
+							for (Object item : list) {
+								if (item instanceof ConfigSection element) {
+									Map<String, Object> sub = new LinkedHashMap<>();
+									entries.add(sub);
+									stack.push(new MapTask(element, sub));
+								}
+							}
+						}
+						case SCALAR -> {
+							Object value = applySerializer(field, raw);
+							if (value != null) {
+								task.map().put(key, value);
+							}
+						}
+					}
+				}
+				catch (IllegalAccessException exception) {
+					throw new IllegalStateException("Cannot read field '" + field.name() + "'.", exception);
+				}
+			}
+		}
+
+		return root;
+	}
+
+	/**
 	 * Reads values from the source TOML table into the fields of the given section.
 	 *
 	 * <p>{@code prefix} is resolved once against {@code source}; values are read
 	 * from that sub-table. Field keys inside are always relative to the table
 	 * currently being visited. Missing tables/keys are skipped, and nested
 	 * sections are populated in place so externally held references stay valid
-	 * across reloads.</p>
+	 * across reloads. For a section list, an existing element instance is
+	 * reused when its type still matches the declared element type; otherwise
+	 * a fresh instance is created.</p>
 	 */
 	public static void read(ConfigSection section, MutableTomlTable source, String prefix) {
-		MutableTomlTable table = source;
+		TomlTable table = source;
 		if (prefix != null && !prefix.isEmpty()) {
 			table = table.getTable(prefix);
 			if (table == null) return;
@@ -123,24 +208,49 @@ public final class TomlBinder {
 				String key = field.name();
 
 				try {
-					if (field.section()) {
-						MutableTomlTable sub = task.source().getTable(key);
-						if (sub == null) continue;
+					switch (field.kind()) {
+						case SECTION -> {
+							TomlTable sub = task.source().getTable(key);
+							if (sub == null) continue;
 
-						ConfigSection current = (ConfigSection) field.field().get(task.section());
-						if (current == null) {
-							current = (ConfigSection) field.field().getType()
-								.getDeclaredConstructor().newInstance();
-							field.field().set(task.section(), current);
+							ConfigSection current = (ConfigSection) field.field().get(task.section());
+							if (current == null) {
+								current = (ConfigSection) field.field().getType()
+									.getDeclaredConstructor().newInstance();
+								field.field().set(task.section(), current);
+							}
+							subTasks.add(new ReadTask(current, sub));
 						}
-						subTasks.add(new ReadTask(current, sub));
-					}
-					else {
-						Object raw = task.source().get(key);
-						if (raw == null) continue;
-						Object value = applyDeserializer(field, raw);
-						if (value != null) {
-							field.field().set(task.section(), value);
+						case SECTION_LIST -> {
+							Object raw = task.source().get(key);
+							if (raw == null) continue;
+							List<?> sourceList = asList(raw);
+							Class<?> elementType = field.elementType();
+							if (sourceList == null || elementType == null) continue;
+
+							Object existingRaw = field.field().get(task.section());
+							List<Object> existing = existingRaw instanceof List<?> previous
+								? new ArrayList<>(previous) : List.of();
+
+							List<Object> result = new ArrayList<>(sourceList.size());
+							for (int i = 0; i < sourceList.size(); i++) {
+								if (!(sourceList.get(i) instanceof TomlTable sub)) continue;
+
+								Object instance = i < existing.size() && elementType.isInstance(existing.get(i))
+									? existing.get(i)
+									: elementType.getDeclaredConstructor().newInstance();
+								result.add(instance);
+								subTasks.add(new ReadTask((ConfigSection) instance, sub));
+							}
+							field.field().set(task.section(), result);
+						}
+						case SCALAR -> {
+							Object raw = task.source().get(key);
+							if (raw == null) continue;
+							Object value = applyDeserializer(field, raw);
+							if (value != null) {
+								field.field().set(task.section(), value);
+							}
 						}
 					}
 				}
@@ -153,6 +263,13 @@ public final class TomlBinder {
 				stack.push(subTasks.get(i));
 			}
 		}
+	}
+
+	/** Normalizes the value the TOML parser returns for an array. */
+	private static List<?> asList(Object raw) {
+		if (raw instanceof List<?> list) return list;
+		if (raw instanceof TomlArray array) return array.toList();
+		return null;
 	}
 
 	/** Applies the field's serializer, or the default one when none is configured. */
